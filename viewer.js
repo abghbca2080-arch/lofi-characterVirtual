@@ -8,7 +8,7 @@ const CAM = {
   Coding: [110, 12, 3.2, 0, 0.85, 0.3], Coffee_Drinking: [40, 12, 3.2, 0, 0.85, 0.3], Sleeping: [40, 10, 3.0, 0, 0.7, 0.2], Guitar_Playing: [35, 10, 2.8, 0, 0.85, 0.2],
   Reading: [35, 10, 2.8, 0, 0.9, 0.25], Mobile_Gaming: [30, 10, 2.5, 0, 0.9, 0.25], Scrolling_Reels: [30, 8, 2.8, 0, 0.95, 0.1], Walking: [55, 14, 7.5, 0, 1.05, 0], Football_Kick: [75, 8, 4.2, 0, 0.8, 0.3]
 }; // yaw,pitch,dist,target
-const WALK_SPEED = 0.5 / (0.6 * 1.1), WORLD_RADIUS = 24, AUTO_WALK_RADIUS = 12, AUTO_WALK_WAYPOINT_STEP = 0.16, AUTO_WALK_ARRIVAL_DISTANCE = 0.55, FURNITURE_DROP = 0.1, FADE = 0.5, WALK_IDLE_TIME = 0.1, WALK_BLEND_SECONDS = 0.18;
+const WALK_SPEED = 0.5 / (0.6 * 1.1), WORLD_RADIUS = 24, AUTO_WALK_RADIUS = 12, AUTO_WALK_WAYPOINT_STEP = 0.16, AUTO_WALK_ARRIVAL_DISTANCE = 0.55, FURNITURE_DROP = 0.05, FADE = 0.5, WALK_IDLE_TIME = 0.1, WALK_BLEND_SECONDS = 0.18;
 const LOWERED_FURNITURE_NAMES = new Set(['Prop_Desk', 'Prop_Laptop', 'Prop_CoffeeCup']);
 if (location.protocol === 'file:') { status.innerHTML = '<div id="err">Serve over HTTP (browsers block .glb from file://):\n  python3 serve.py\nthen open http://localhost:8000</div>'; throw new Error('file://'); }
 const canvas = $('gl'); const gl = canvas.getContext('webgl2', { antialias: true, alpha: false });
