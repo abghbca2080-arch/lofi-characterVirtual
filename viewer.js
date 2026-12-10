@@ -8,7 +8,8 @@ const CAM = {
   Coding: [110, 12, 3.2, 0, 0.85, 0.3], Coffee_Drinking: [40, 12, 3.2, 0, 0.85, 0.3], Sleeping: [40, 10, 3.0, 0, 0.7, 0.2], Guitar_Playing: [35, 10, 2.8, 0, 0.85, 0.2],
   Reading: [35, 10, 2.8, 0, 0.9, 0.25], Mobile_Gaming: [30, 10, 2.5, 0, 0.9, 0.25], Scrolling_Reels: [30, 8, 2.8, 0, 0.95, 0.1], Walking: [55, 14, 7.5, 0, 1.05, 0], Football_Kick: [75, 8, 4.2, 0, 0.8, 0.3]
 }; // yaw,pitch,dist,target
-const WALK_SPEED = 0.5 / (0.6 * 1.1), WORLD_RADIUS = 24, AUTO_WALK_RADIUS = 12, AUTO_WALK_WAYPOINT_STEP = 0.16, AUTO_WALK_ARRIVAL_DISTANCE = 0.55, FADE = 0.5, WALK_IDLE_TIME = 0.1, WALK_BLEND_SECONDS = 0.18;
+const WALK_SPEED = 0.5 / (0.6 * 1.1), WORLD_RADIUS = 24, AUTO_WALK_RADIUS = 12, AUTO_WALK_WAYPOINT_STEP = 0.16, AUTO_WALK_ARRIVAL_DISTANCE = 0.55, FURNITURE_DROP = 0.1, FADE = 0.5, WALK_IDLE_TIME = 0.1, WALK_BLEND_SECONDS = 0.18;
+const LOWERED_FURNITURE_NAMES = new Set(['Prop_Desk', 'Prop_Laptop', 'Prop_CoffeeCup']);
 if (location.protocol === 'file:') { status.innerHTML = '<div id="err">Serve over HTTP (browsers block .glb from file://):\n  python3 serve.py\nthen open http://localhost:8000</div>'; throw new Error('file://'); }
 const canvas = $('gl'); const gl = canvas.getContext('webgl2', { antialias: true, alpha: false });
 if (!gl) { status.innerHTML = '<div id="err">WebGL2 is not available in this browser.</div>'; throw new Error('no webgl2'); }
@@ -100,6 +101,7 @@ function assetAcc(g, bin, i) { const a = g.accessors[i], bv = g.bufferViews[a.bu
 function parseGLB(buf) { const dv = new DataView(buf); if (dv.getUint32(0, true) !== 0x46546C67) throw new Error('not a GLB'); let off = 12, json, bin; while (off < buf.byteLength) { const len = dv.getUint32(off, true), typ = dv.getUint32(off + 4, true); const data = new Uint8Array(buf, off + 8, len); if (typ === 0x4E4F534A) json = JSON.parse(new TextDecoder().decode(data)); else if (typ === 0x004E4942) bin = data; off += 8 + len } return { json, bin } }
 // ---------- scene state
 let nodes = [], parentOf = [], order = [], joints = [], ibm, skinMesh = null, blinkMesh = null, blinkAnim = null, blinkTime = 0, blinkWeights = new Float32Array(2), statics = [], environmentStatics = [], animals = [], propNode = {}, anims = {}, acts = {}, tex = {}, NJ = 0;
+let loweredFurnitureNodes = [];
 let world = [], localT = [], localQ = [], restT = [], restQ = [];
 const bones = new Float32Array(64 * 16);
 const walkIdleT = new Float32Array(2000), walkIdleQ = new Float32Array(8000);
@@ -354,7 +356,7 @@ async function loadTexture(i, srgb) {
   gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.REPEAT); gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.REPEAT); const an = gl.getExtension('EXT_texture_filter_anisotropic'); if (an) gl.texParameterf(gl.TEXTURE_2D, an.TEXTURE_MAX_ANISOTROPY_EXT, 8); bmp.close && bmp.close(); return tx
 }
 async function build() {
-  nodes = G.nodes; const N = nodes.length; parentOf = new Array(N).fill(-1); nodes.forEach((n, i) => (n.children || []).forEach(c => parentOf[c] = i));
+  nodes = G.nodes; loweredFurnitureNodes = []; nodes.forEach((node, i) => { if (LOWERED_FURNITURE_NAMES.has(node.name)) loweredFurnitureNodes.push(i) }); const N = nodes.length; parentOf = new Array(N).fill(-1); nodes.forEach((n, i) => (n.children || []).forEach(c => parentOf[c] = i));
   screenNodeIndex = nodes.findIndex(n => n.name === 'Laptop_Screen'); if (screenNodeIndex < 0) throw new Error('Laptop_Screen node is missing');
   restT = nodes.map(n => n.translation || [0, 0, 0]); restQ = nodes.map(n => n.rotation || [0, 0, 0, 1]);
   const seen = new Set(); const dfs = i => { order.push(i); (nodes[i].children || []).forEach(dfs) }; G.scenes[G.scene].nodes.forEach(dfs);
@@ -428,6 +430,7 @@ function evalPose() {
       for (let k = 0; k < 3; k++)tA[i * 3 + k] = walkIdleT[i * 3 + k] * (1 - walkWeight) + tA[i * 3 + k] * walkWeight;
     }
   }
+  for (const i of loweredFurnitureNodes) tA[i * 3 + 1] -= FURNITURE_DROP;
   for (let i = 0; i < nodes.length; i++) { localT[i][0] = tA[i * 3]; localT[i][1] = tA[i * 3 + 1]; localT[i][2] = tA[i * 3 + 2]; for (let k = 0; k < 4; k++)localQ[i][k] = qA[i * 4 + k] }
   const tmp = new Float32Array(16);
   const playerTransform = mat.fromTQ([player.x, 0, player.z], [0, Math.sin(player.yaw / 2), 0, Math.cos(player.yaw / 2)]);
