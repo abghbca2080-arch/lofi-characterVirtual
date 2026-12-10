@@ -1,0 +1,14 @@
+{
+  "Coding": {
+    "loop": true,
+    "props": ["Chair", "Desk", "Laptop"]
+  },
+  "Sleeping": {
+    "loop": true,
+    "props": ["Chair", "Desk"]
+  },
+  "Walking": {
+    "loop": true,
+    "props": []
+  }
+}

@@ -1,0 +1,7 @@
+Quaternius Ultimate Animated Animal Pack
+Included models: Fox.glb and Deer.glb
+
+The models are released under the Creative Commons CC0 1.0 Universal license.
+Source: https://quaternius.com/
+glTF downloads: https://drive.google.com/drive/folders/1yJXdB1iSrI8Db7hG77zxZ66vKsqIt0ry
+License text: https://creativecommons.org/publicdomain/zero/1.0/legalcode

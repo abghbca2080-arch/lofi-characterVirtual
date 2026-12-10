@@ -1,0 +1,26 @@
+{
+  "Coffee_Drinking": {
+    "loop": true,
+    "props": ["Chair", "Desk", "CoffeeCup"]
+  },
+  "Guitar_Playing": {
+    "loop": true,
+    "props": ["Chair", "Guitar"]
+  },
+  "Reading": {
+    "loop": true,
+    "props": ["Chair", "Book", "BookPage"]
+  },
+  "Mobile_Gaming": {
+    "loop": true,
+    "props": ["Chair", "Phone"]
+  },
+  "Scrolling_Reels": {
+    "loop": true,
+    "props": ["Phone"]
+  },
+  "Football_Kick": {
+    "loop": false,
+    "props": ["Football"]
+  }
+}

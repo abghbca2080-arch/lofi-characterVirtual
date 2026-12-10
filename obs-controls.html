@@ -1,0 +1,101 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <title>Character Controls</title>
+  <style>
+    :root{color-scheme:dark;font-family:system-ui,Segoe UI,Roboto,sans-serif;background:#11151e;color:#e8ecf3}
+    *{box-sizing:border-box}
+    body{margin:0;padding:10px;display:grid;gap:10px}
+    h1{font-size:14px;margin:0}
+    #connection{font-size:11px;color:#aab5c7;margin:4px 0 0}
+    section{display:grid;gap:6px}
+    button{min-height:34px;border:1px solid #35405a;border-radius:8px;background:#1f2638;color:#e8ecf3;font:inherit;cursor:pointer}
+    button:hover:not(:disabled){background:#2b3650}
+    button:disabled,input:disabled{opacity:.45;cursor:not-allowed}
+    .activities{grid-template-columns:repeat(3,minmax(0,1fr))}
+    .activity.active{background:#3b5bdb;border-color:#7892ff}
+    .activities button{padding:4px;font-size:12px}
+    .schedule{border:1px solid #2a3245;border-radius:8px;padding:8px;gap:8px}
+    .schedule h2{font-size:12px;margin:0}
+    .schedule-times{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:6px}
+    .schedule-times label{justify-content:space-between}
+    .schedule-times input{width:64px;min-height:30px;padding:4px;border:1px solid #35405a;border-radius:6px;background:#1f2638;color:#e8ecf3;font:inherit}
+    .schedule-actions{display:grid;grid-template-columns:1fr 1fr;gap:6px}
+    #schedule-status{margin:0}
+    label{display:flex;align-items:center;gap:8px;font-size:12px;color:#c1cada}
+    input[type=range]{width:100%;margin:0}
+    .speed{display:grid;grid-template-columns:1fr auto;gap:4px 8px}
+    .speed input{grid-column:1 / -1}
+    #speed-value{font-variant-numeric:tabular-nums}
+    .toggles{grid-template-columns:1fr 1fr;gap:6px}
+    .movement{display:grid;grid-template-columns:repeat(3,1fr);gap:4px}
+    .movement button{font-size:16px;touch-action:none;user-select:none}
+    .movement .empty{visibility:hidden}
+    .hint{font-size:10px;line-height:1.35;color:#8f9bb0;margin:0}
+    @media(max-height:700px){
+      body{padding:6px;gap:5px}
+      h1{font-size:13px}
+      button{min-height:26px}
+      .activities button{padding:2px;font-size:11px}
+      .schedule{padding:6px;gap:4px}
+      .schedule h2{font-size:11px}
+      .schedule-times{gap:4px}
+      .schedule-times label{font-size:10px;gap:3px}
+      .schedule-times input{width:48px;min-height:24px;padding:2px}
+      .schedule-actions button{min-height:26px}
+      #schedule-status,.hint{font-size:9px;line-height:1.15}
+      label{font-size:11px;gap:5px}
+      .speed{gap:2px 6px}
+      .toggles{gap:3px 6px}
+      .movement{gap:2px}
+      .movement button{min-height:26px;font-size:13px}
+    }
+  </style>
+</head>
+<body>
+  <header>
+    <h1>Character controls</h1>
+    <p id="connection" role="status">Waiting for OBS viewer…</p>
+  </header>
+  <section class="activities" aria-label="Character activity">
+    <button class="activity" data-activity="Coding" disabled>💻 Coding</button>
+    <button class="activity" data-activity="Sleeping" disabled>😴 Sleeping</button>
+    <button class="activity" data-activity="Walking" disabled>🚶 Walking</button>
+  </section>
+  <section class="schedule" aria-label="Automatic activity cycle">
+    <h2>Automatic cycle</h2>
+    <div class="schedule-times">
+      <label for="duration-coding">Coding <span><input id="duration-coding" type="number" min="1" max="1440" step="1" required disabled> min</span></label>
+      <label for="duration-sleeping">Sleeping <span><input id="duration-sleeping" type="number" min="1" max="1440" step="1" required disabled> min</span></label>
+      <label for="duration-walking">Walking <span><input id="duration-walking" type="number" min="1" max="1440" step="1" required disabled> min</span></label>
+    </div>
+    <p class="hint">Runs Coding → Sleeping → Walking, then repeats.</p>
+    <div class="schedule-actions">
+      <button id="start-schedule" disabled>Start cycle</button>
+      <button id="stop-schedule" disabled>Stop</button>
+    </div>
+    <p id="schedule-status" class="hint" role="status" aria-live="polite">Set each duration in minutes to start.</p>
+  </section>
+  <label class="speed">
+    <span>Movement speed</span><span id="speed-value">1.00×</span>
+    <input id="speed" type="range" min="0.25" max="2" step="0.05" value="1" disabled>
+  </label>
+  <section class="toggles" aria-label="Viewer options">
+    <label><input id="skeleton" type="checkbox" disabled> Show skeleton</label>
+    <label><input id="auto-rotate" type="checkbox" disabled> Auto-rotate camera</label>
+    <label><input id="night" type="checkbox" disabled> Night scene</label>
+    <label><input id="rain" type="checkbox" disabled> Rain + puddles</label>
+  </section>
+  <section aria-label="Movement controls">
+    <div class="movement">
+      <span class="empty"></span><button data-move="arrowup" disabled aria-label="Move forward">↑</button><span class="empty"></span>
+      <button data-move="arrowleft" disabled aria-label="Move left">←</button><span class="empty"></span><button data-move="arrowright" disabled aria-label="Move right">→</button>
+      <span class="empty"></span><button data-move="arrowdown" disabled aria-label="Move backward">↓</button><span class="empty"></span>
+    </div>
+    <p class="hint">Hold an arrow button or WASD/arrow key to move. Drag the viewer to orbit its camera.</p>
+  </section>
+  <script src="obs-controls.js?v=3"></script>
+</body>
+</html>
