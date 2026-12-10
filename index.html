@@ -4,18 +4,18 @@
 <style>
  :root{color-scheme:dark} *{box-sizing:border-box}
  body{margin:0;font-family:system-ui,Segoe UI,Roboto,sans-serif;background:#10131a;color:#e8ecf3;overflow:hidden}
- canvas{position:fixed;inset:0;width:100%;height:100%;display:block;touch-action:none}
- #panel{position:fixed;left:12px;top:12px;bottom:12px;width:230px;display:flex;flex-direction:column;gap:6px;background:#161b26ee;border:1px solid #2a3245;border-radius:14px;padding:12px;overflow:auto}
+ canvas{position:fixed;inset:0;width:100%;height:100%;display:block;touch-action:none;z-index:0}
+ #panel{position:fixed;left:12px;top:12px;bottom:12px;width:230px;display:flex;flex-direction:column;gap:6px;background:#161b26ee;border:1px solid #2a3245;border-radius:14px;padding:12px;overflow:auto;z-index:2}
  body.broadcast-mode #panel,body.broadcast-mode #status{display:none}
  #panel h1{font-size:15px;margin:0 0 4px} #panel small{color:#8a94a8}
  button.act{all:unset;cursor:pointer;padding:9px 10px;border-radius:9px;background:#1f2638;border:1px solid #2c3550;font-size:14px;display:flex;gap:8px;align-items:center}
  button.act:hover{background:#27304a} button.act.on{background:#3b5bdb;border-color:#5c7cfa}
  label{font-size:13px;display:flex;align-items:center;gap:8px;color:#b9c2d6} input[type=range]{flex:1}
- #status{position:fixed;right:12px;top:12px;background:#161b26ee;border:1px solid #2a3245;border-radius:10px;padding:8px 12px;font-size:13px;max-width:380px}
- #err{color:#ff8787;white-space:pre-wrap} #fade{position:fixed;inset:0;background:#000;opacity:0;pointer-events:none;transition:opacity .25s}
+ #status{position:fixed;right:12px;top:12px;background:#161b26ee;border:1px solid #2a3245;border-radius:10px;padding:8px 12px;font-size:13px;max-width:380px;z-index:2}
+ #err{color:#ff8787;white-space:pre-wrap} #fade{position:fixed;inset:0;background:#000;opacity:0;pointer-events:none;transition:opacity .25s;z-index:3}
 </style></head><body>
 <canvas id="gl" tabindex="0"></canvas><div id="fade"></div>
-<div id="panel"><h1>Rigged character</h1><small>The character blinks while two animated animals roam the garden.</small>
+<div id="panel"><h1>Rigged character</h1><small>The character blinks as the fox and deer roam; Blot stays nearby as its pet.</small>
  <div id="btns" style="display:flex;flex-direction:column;gap:6px;margin-top:6px"></div><hr style="border-color:#2a3245;width:100%">
  <label>Speed <input id="spd" type="range" min="0.25" max="2" step="0.05" value="1"><span id="spdv">1.00×</span></label>
  <label><input id="skel" type="checkbox"> Show skeleton</label>
@@ -25,5 +25,5 @@
  <label><input id="rain" type="checkbox"> Rain + puddles</label>
  <small>Walk: WASD / arrows · drag = orbit · wheel = zoom · shift/right-drag = pan</small></div>
 <div id="status">Loading model…</div>
-<script src="viewer.js?v=16"></script>
+<script src="viewer.js?v=29"></script>
 </body></html>

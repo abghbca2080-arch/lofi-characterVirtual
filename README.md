@@ -6,9 +6,11 @@ cd <this folder>
 python3 serve.py          # or: python3 -m http.server 8000   → open http://localhost:8000
 ```
 Needs only a WebGL2 browser (Chrome, Edge, Firefox, Safari 15+). **No internet, CDN or libraries** – the viewer (`viewer.js`) is self-contained. Opening `index.html` by double-click will **not** work (browsers block .glb over file://), so use the server.
-Pick an activity on the left. Hold WASD or the arrow keys to move the character relative to the camera; this switches to Walking automatically, the camera follows, and movement is bounded to the garden. Enable "Auto walk" to have the character roam around the garden; manual movement temporarily takes priority and automatic roaming resumes when you release the controls. Selecting Coding or Sleeping returns the character to the desk and stops auto-walk. The Fox and Deer continue roaming autonomously. Speed slider, "Show skeleton" and auto-rotate are in the panel. Bones cross-fade (0.5 s) between activities; props switch instantly.
+Pick an activity on the left. Hold WASD or the arrow keys to move the character relative to the camera; this switches to Walking automatically, the camera follows, and movement is bounded to the garden. Enable "Auto walk" to have the character roam around the garden; manual movement temporarily takes priority and automatic roaming resumes when you release the controls. Selecting Coding or Sleeping returns the character to the desk and stops auto-walk. The Fox and Deer continue roaming autonomously. The "Auto-rotate camera" option smoothly orbits left and right, shifts between higher and lower views, and slowly zooms in and out. Speed slider and "Show skeleton" are also in the panel. Bones cross-fade (0.5 s) between activities; props switch instantly.
 
 The desk, laptop, and coffee cup are lowered 5 cm in the viewer; the character and chair keep their original positions.
+
+Blot is a small animated GLB pet in the same WebGL scene as the lofi character. Blot stays on the character's right, near the table, gently wandering within 1.1–2.15 scene units at a relaxed pace. Its walk clip swings its arms and legs, turns its head to glance around, and blinks; its idle clip keeps the head glances and blinks going while it waits. Blot lies down on its small fabric bed when the character sleeps or after one minute of continuous Coding, then stands back up when the character wakes or leaves Coding. A broad dry-grass umbrella canopy shelters the workstation and Blot's resting spot. Blot's model, animations, bed, and canopy are in `assets/blot/`; rebuild them with `blender --background --python build_blot_glb.py` and `blender --background --python build_thatch_umbrella.py`.
 
 ## OBS controls
 Keep the local server running. In OBS, add a Browser Source for the clean scene using `http://localhost:8000/?broadcast=1`. Then open **View → Docks → Custom Browser Docks**, add a dock named `Character Controls` with URL `http://localhost:8000/obs-controls.html`, and drag that dock beside the Audio Mixer. The dock has activity, speed, view, hold-to-move, auto-walk, night/rain toggles, and automatic-cycle controls. Set a duration in minutes for Coding, Sleeping, and Walking, then select **Start cycle** to run them in that order repeatedly; selecting an activity manually or pressing **Stop** ends the cycle. Enable **Night scene** and **Rain + puddles** independently for a rainy night look. The scene sidebar and status are hidden from viewers. If your server uses a different port, use that same port for both URLs.
@@ -21,6 +23,9 @@ Keep the local server running. In OBS, add a Browser Source for the clean scene 
 | `3d_character_blink.glb` | Source of the fitted eyelid mesh and Blink morph animation |
 | `assets/kenney-nature-kit/` | Locally loaded garden models from Kenney Nature Kit |
 | `assets/quaternius-animated-animal-pack/` | Locally loaded animated Fox and Deer models |
+| `assets/blot/Blot.glb` | Blot's skinned robot model and looping Walk animation |
+| `assets/blot/BlotBed.glb` | Small fabric pet bed beside the character |
+| `assets/blot/ThatchUmbrella.glb` | Broad dry-grass shelter over the character and Blot |
 | `animations/01..09_*.glb` | One animation-only GLB per clip (skeleton + that clip + its props, no mesh; ~50–300 KB each) |
 | `activities.json` | Active clip → props/loop table used by the website (Coding, Sleeping, Walking) |
 | `activities_later.json` | Preserved definitions for activities not currently shown in the viewer |
@@ -28,6 +33,8 @@ Keep the local server running. In OBS, add a Browser Source for the clean scene 
 | `obs-controls.html`, `obs-controls.js` | OBS dock controls, connected to the viewer with BroadcastChannel |
 | `tests/` | Browser test scripts (Playwright) + the screenshots they captured |
 | `build_blend.py` | Builds the .blend from the GLB (see below) |
+| `build_blot_glb.py` | Rebuilds Blot's model, animations, and fabric bed |
+| `build_thatch_umbrella.py` | Rebuilds the dry-grass canopy |
 | `pipeline_source/` | Python source that produced everything (rig, weights, IK, clips, exporter, verifier) |
 | `final_A.png`, `final_B.png` | Frames rendered *from the exported GLB* by an independent reader |
 

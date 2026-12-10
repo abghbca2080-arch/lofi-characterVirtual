@@ -108,7 +108,13 @@ const walkIdleT = new Float32Array(2000), walkIdleQ = new Float32Array(8000);
 const WALK_STAND_NODES = ['Root', 'Hips', 'LeftUpLeg', 'LeftLeg', 'LeftFoot', 'LeftToeBase', 'RightUpLeg', 'RightLeg', 'RightFoot', 'RightToeBase'];
 let walkWeight = 0, walkIdleReady = false;
 const cam = { yaw: 40, pitch: 12, dist: 3.2, tgt: [0, 0.85, 0.3], auto: false };
+let cameraAutoTime = 0, cameraAutoBase = null;
+function captureAutoCameraBase() { cameraAutoTime = 0; cameraAutoBase = { yaw: cam.yaw, pitch: cam.pitch, dist: cam.dist, tgt: [...cam.tgt] } }
+function setAutoCamera(enabled) { cam.auto = !!enabled; if (cam.auto) captureAutoCameraBase(); else cameraAutoBase = null; publishObsState() }
 const player = { x: 0, z: 0, yaw: 0 }, movementKeys = new Set();
+const petFollowPosition = { x: 1.18, z: -0.84 };
+let previousPlayerX = player.x, previousPlayerZ = player.z, petMoving = false, petWanderCountdown = 0, petWanderAngle = -0.95, petWanderRadius = 1.5;
+let blotCodingElapsed = 0, blotAsleep = false, blotWakeElapsed = 0;
 let autoWalk = false, autoWalkAngle = 0;
 let cur = null, prev = null, fadeT = 0, paused = false, showSkel = false, floorOff = 0, propActive = null;
 let nightMode = false, rainEnabled = false, weatherTime = 0;
@@ -118,9 +124,47 @@ const RAIN_SEEDS = Array.from({ length: 320 }, (_, i) => {
 });
 const rainPositions = new Float32Array(RAIN_SEEDS.length * 6);
 const obsControlChannel = isBroadcastOutput && typeof BroadcastChannel === 'function' ? new BroadcastChannel('rigged-character-obs-control') : null;
+const PET_MIN_DISTANCE = 1.1, PET_MAX_DISTANCE = 2.15;
 function publishObsState() {
   if (!obsControlChannel) return;
   obsControlChannel.postMessage({ type: 'state', ready: !!cur && !!anims.Walking, activity: cur ? cur.name : '', speed: +$('spd').value, skeleton: showSkel, autoRotate: cam.auto, autoWalk, night: nightMode, rain: rainEnabled, moving: movementKeys.size > 0 || autoWalk });
+}
+function updatePetFollow(dt) {
+  const playerMoved = Math.hypot(player.x - previousPlayerX, player.z - previousPlayerZ) > 0.001;
+  const now = performance.now() / 1000;
+  if (blotAsleep) {
+    petWanderAngle = player.yaw - 0.95;
+    petWanderRadius = 1.45;
+  } else if (playerMoved) {
+    petWanderAngle = player.yaw - 0.95 + Math.sin(now * 0.7) * 0.28;
+    petWanderRadius = 1.45 + Math.sin(now * 0.9) * 0.2;
+    petWanderCountdown = 0;
+  } else {
+    petWanderCountdown -= dt;
+    if (petWanderCountdown <= 0) {
+      petWanderAngle = player.yaw - 0.95 + (Math.random() - 0.5) * 0.75;
+      petWanderRadius = 1.25 + Math.random() * 0.65;
+      petWanderCountdown = 2.2 + Math.random() * 2.4;
+    }
+  }
+  const targetX = player.x - Math.sin(petWanderAngle) * petWanderRadius;
+  const targetZ = player.z - Math.cos(petWanderAngle) * petWanderRadius;
+  const dx = targetX - petFollowPosition.x, dz = targetZ - petFollowPosition.z, distance = Math.hypot(dx, dz);
+  if (distance > 8) { petFollowPosition.x = targetX; petFollowPosition.z = targetZ }
+  else if (distance > 1e-6) {
+    const travel = Math.min(distance, (playerMoved ? 1.35 : 0.55) * dt);
+    petFollowPosition.x += dx / distance * travel;
+    petFollowPosition.z += dz / distance * travel;
+  }
+  const fromPlayerX = petFollowPosition.x - player.x, fromPlayerZ = petFollowPosition.z - player.z;
+  const separation = Math.hypot(fromPlayerX, fromPlayerZ);
+  const clampedDistance = Math.max(PET_MIN_DISTANCE, Math.min(PET_MAX_DISTANCE, separation));
+  if (separation > 1e-6 && clampedDistance !== separation) {
+    petFollowPosition.x = player.x + fromPlayerX / separation * clampedDistance;
+    petFollowPosition.z = player.z + fromPlayerZ / separation * clampedDistance;
+  }
+  petMoving = !blotAsleep && (playerMoved || Math.hypot(dx, dz) > 0.035);
+  previousPlayerX = player.x; previousPlayerZ = player.z;
 }
 const act = (name) => ({ name, anim: anims[name], t: 0 });
 function upload(arr, target = gl.ARRAY_BUFFER) { const b = gl.createBuffer(); gl.bindBuffer(target, b); gl.bufferData(target, arr, gl.STATIC_DRAW); return b }
@@ -203,11 +247,14 @@ const GREENERY = [
   { file: 'mushroom_tanGroup.glb', instances: [[-3.4, -4.5, -0.2, 1.8], [1.2, -5.7, 0.5, 1.8]] },
   { file: 'plant_bushSmall.glb', instances: [[-5.0, -2.5, 0.2, 2.0], [-3.7, -4.6, -0.4, 2.0], [2.4, -4.2, 0.3, 2.0], ...ringInstances(6, 4.2, 8.3, 2.1, Math.PI / 6)] },
   { file: 'plant_bushDetailed.glb', instances: [[-4.4, -6.2, -0.2, 1.5], [1.7, -6.4, 0.5, 1.5], ...ringInstances(6, 4.6, 8.8, 1.8, Math.PI / 6)] },
-  { file: 'plant_flatTall.glb', instances: [[-1.8, -4.7, 0.4, 1.8], [3.3, -5.1, -0.4, 1.8]] }
+  { file: 'plant_flatTall.glb', instances: [[-1.8, -4.7, 0.4, 1.8], [3.3, -5.1, -0.4, 1.8]] },
+  { file: 'BlotBed.glb', folder: 'blot', instances: [[1.18, -0.84, 0, 1]] },
+  { file: 'ThatchUmbrella.glb', folder: 'blot', instances: [[0, -0.5, 0, 1]] }
 ];
 const ANIMAL_PATHS = [
   { name: 'Fox', file: 'Fox.glb', center: [-12, 0], radius: [6, 7], scale: 0.22, speed: 0.11, phase: 0.4, clip: 'Walk' },
-  { name: 'Deer', file: 'Deer.glb', center: [12, 0], radius: [6, 7], scale: 0.18, speed: -0.1, phase: 2.2, clip: 'Walk' }
+  { name: 'Deer', file: 'Deer.glb', center: [12, 0], radius: [6, 7], scale: 0.18, speed: -0.1, phase: 2.2, clip: 'Walk' },
+  { name: 'Blot', file: 'Blot.glb', center: [0, 0], radius: [0, 0], scale: 0.24, speed: 0, phase: 0, clip: 'Walk', follow: true }
 ];
 function assetNodeMatrix(node) {
   if (node.matrix) return Float32Array.from(node.matrix);
@@ -217,7 +264,7 @@ function assetNodeMatrix(node) {
 }
 async function buildEnvironment() {
   const models = await Promise.all(GREENERY.map(async item => {
-    const url = `assets/kenney-nature-kit/${item.file}`, response = await fetch(url);
+    const url = `assets/${item.folder || 'kenney-nature-kit'}/${item.file}`, response = await fetch(url);
     if (!response.ok) throw new Error(`${url}: HTTP ${response.status}`);
     const parsed = parseGLB(await response.arrayBuffer()), doc = parsed.json, bin = parsed.bin;
     if (doc.images && doc.images.length) throw new Error(`${url}: textured nature assets are not supported`);
@@ -257,7 +304,7 @@ function glComponentType(type) {
 }
 async function buildAnimals() {
   const loaded = await Promise.all(ANIMAL_PATHS.map(async path => {
-    const url = `assets/quaternius-animated-animal-pack/${path.file}`, response = await fetch(url);
+    const url = path.follow ? `assets/blot/${path.file}` : `assets/quaternius-animated-animal-pack/${path.file}`, response = await fetch(url);
     if (!response.ok) throw new Error(`${url}: HTTP ${response.status}`);
     const parsed = parseGLB(await response.arrayBuffer()), doc = parsed.json, bin = parsed.bin;
     if (doc.images && doc.images.length) throw new Error(`${url}: textured animal assets are not supported`);
@@ -302,6 +349,7 @@ async function buildAnimals() {
     const restS = doc.nodes.map(node => Float32Array.from(node.scale || [1, 1, 1]));
     return {
       ...path, nodes: doc.nodes, parents, order, jointNodes, inverseBindMatrices, primitives, clips, anim: clips[path.clip],
+      walkAnim: clips.Walk || clips[path.clip], idleAnim: clips.Idle || clips[path.clip],
       restT, restQ, restS, world: doc.nodes.map(() => mat.id()),
       T: new Float32Array(doc.nodes.length * 3), Q: new Float32Array(doc.nodes.length * 4), S: new Float32Array(doc.nodes.length * 3),
       bones: new Float32Array(64 * 16), time: 0, position: [path.center[0], 0, path.center[1]], minY
@@ -325,6 +373,12 @@ function evalAnimal(animal) {
       for (let k = 0; k < 3; k++) out[offset + k] = channel.v[a + k] * (1 - u) + channel.v[b + k] * u;
     }
   }
+  if (animal.follow && blotAsleep) {
+    for (const name of ['Eye.L', 'Eye.R']) {
+      const i = animal.nodes.findIndex(node => node.name === name);
+      if (i >= 0) S[i * 3 + 1] = Math.min(S[i * 3 + 1], .08);
+    }
+  }
   const local = new Float32Array(16);
   for (const i of animal.order) {
     const node = animal.nodes[i];
@@ -338,16 +392,40 @@ function evalAnimal(animal) {
     if (animal.parents[i] >= 0) mat.mul(animal.world[animal.parents[i]], local, animal.world[i]); else animal.world[i].set(local);
   }
   const angle = animal.phase + animal.time * animal.speed, [rx, rz] = animal.radius;
-  const x = animal.center[0] + rx * Math.cos(angle), z = animal.center[1] + rz * Math.sin(angle);
-  const dx = -rx * animal.speed * Math.sin(angle), dz = rz * animal.speed * Math.cos(angle);
-  animal.position[0] = x; animal.position[1] = -animal.minY * animal.scale; animal.position[2] = z;
-  const yaw = Math.atan2(dx, dz), placement = mat.fromTQ(animal.position, [0, Math.sin(yaw / 2), 0, Math.cos(yaw / 2)]);
+  const x = animal.follow ? petFollowPosition.x : animal.center[0] + rx * Math.cos(angle);
+  const z = animal.follow ? petFollowPosition.z : animal.center[1] + rz * Math.sin(angle);
+  const dx = animal.follow ? player.x - x : -rx * animal.speed * Math.sin(angle);
+  const dz = animal.follow ? player.z - z : rz * animal.speed * Math.cos(angle);
+  const yaw = Math.atan2(dx, dz);
+  const wakeProgress = Math.max(0, Math.min(1, blotWakeElapsed / .9));
+  const sleepWeight = animal.follow ? (blotAsleep ? 1 : wakeProgress * wakeProgress * (3 - 2 * wakeProgress)) : 0;
+  const roll = sleepWeight * (Math.PI / 2), halfRoll = roll / 2, halfYaw = yaw / 2;
+  const yawQ = [0, Math.sin(halfYaw), 0, Math.cos(halfYaw)], rollQ = [0, 0, Math.sin(halfRoll), Math.cos(halfRoll)];
+  const q = [
+    yawQ[3]*rollQ[0] + yawQ[0]*rollQ[3] + yawQ[1]*rollQ[2] - yawQ[2]*rollQ[1],
+    yawQ[3]*rollQ[1] - yawQ[0]*rollQ[2] + yawQ[1]*rollQ[3] + yawQ[2]*rollQ[0],
+    yawQ[3]*rollQ[2] + yawQ[0]*rollQ[1] - yawQ[1]*rollQ[0] + yawQ[2]*rollQ[3],
+    yawQ[3]*rollQ[3] - yawQ[0]*rollQ[0] - yawQ[1]*rollQ[1] - yawQ[2]*rollQ[2]
+  ];
+  const lieCentering = sleepWeight * animal.scale * 1.55;
+  animal.position[0] = x + Math.cos(yaw) * lieCentering;
+  animal.position[1] = -animal.minY * animal.scale + sleepWeight * .36;
+  animal.position[2] = z - Math.sin(yaw) * lieCentering;
+  const placement = mat.fromTQ(animal.position, q);
   for (let c = 0; c < 3; c++) for (let r = 0; r < 3; r++) placement[c * 4 + r] *= animal.scale;
   const placedJoint = new Float32Array(16);
   for (let k = 0; k < animal.jointNodes.length; k++) {
     mat.mul(placement, animal.world[animal.jointNodes[k]], placedJoint);
     mat.mul(placedJoint, animal.inverseBindMatrices.subarray(k * 16, k * 16 + 16), animal.bones.subarray(k * 16, k * 16 + 16));
   }
+}
+function updateBlotSleep(dt) {
+  if (cur && cur.name === 'Coding') { if (!paused) blotCodingElapsed += dt }
+  else blotCodingElapsed = 0;
+  const shouldSleep = !!cur && (cur.name === 'Sleeping' || (cur.name === 'Coding' && blotCodingElapsed >= 60));
+  if (shouldSleep && !blotAsleep) { blotAsleep = true; blotWakeElapsed = 0 }
+  else if (!shouldSleep && blotAsleep) { blotAsleep = false; blotWakeElapsed = .9 }
+  else if (!blotAsleep && blotWakeElapsed > 0) blotWakeElapsed = Math.max(0, blotWakeElapsed - dt);
 }
 async function loadTexture(i, srgb) {
   const t = G.textures[i], im = G.images[t.source], bv = G.bufferViews[im.bufferView]; const blob = new Blob([BIN.subarray(bv.byteOffset || 0, (bv.byteOffset || 0) + bv.byteLength)], { type: im.mimeType });
@@ -449,7 +527,7 @@ function play(name, fade = true) {
   if (name === 'Coding') { codeElapsed = 0; codeUploadTimer = 0; renderCodeScreen() }
   prev = cur && fade ? cur : null; fadeT = 0; cur = act(name); if (name === 'Walking') cur.t = WALK_IDLE_TIME; propActive = new Set(acts[name].props);
   if (name === 'Sleeping') blinkWeights.fill(1);
-  const c = CAM[name]; if (c) { cam.yaw = c[0]; cam.pitch = c[1]; cam.dist = c[2]; cam.tgt = [player.x + c[3], c[4], player.z + c[5]] }
+  const c = CAM[name]; if (c) { cam.yaw = c[0]; cam.pitch = c[1]; cam.dist = c[2]; cam.tgt = [player.x + c[3], c[4], player.z + c[5]]; if (cam.auto) captureAutoCameraBase() }
   publishObsState();
 }
 function setAutoWalk(enabled) {
@@ -476,7 +554,7 @@ function updateRainGeometry() {
   return rainPositions;
 }
 function draw() {
-  resize(); gl.viewport(0, 0, canvas.width, canvas.height); gl.clearColor(nightMode ? 0.025 : 0.55, nightMode ? 0.035 : 0.75, nightMode ? 0.10 : 0.82, 1); gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT); gl.enable(gl.DEPTH_TEST); gl.disable(gl.CULL_FACE);
+  resize(); gl.viewport(0, 0, canvas.width, canvas.height); gl.clearColor(nightMode ? 0.025 : 0.16, nightMode ? 0.035 : 0.29, nightMode ? 0.10 : 0.35, 1); gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT); gl.enable(gl.DEPTH_TEST); gl.disable(gl.CULL_FACE);
   const yaw = cam.yaw * Math.PI / 180, pit = cam.pitch * Math.PI / 180; const eye = [cam.tgt[0] + cam.dist * Math.sin(yaw) * Math.cos(pit), cam.tgt[1] + cam.dist * Math.sin(pit), cam.tgt[2] + cam.dist * Math.cos(yaw) * Math.cos(pit)];
   const vp = mat.mul(mat.persp(40 * Math.PI / 180, canvas.width / canvas.height, 0.05, 100), mat.lookAt(eye, cam.tgt, [0, 1, 0]));
   const rootW = world[0]; const sx = rootW[12], sz = rootW[14];
@@ -565,6 +643,7 @@ function movePlayer(dt) {
   const movedX = x - player.x, movedZ = z - player.z;
   if (Math.hypot(movedX, movedZ) < 1e-8) return;
   player.x = x; player.z = z; player.yaw = Math.atan2(movedX, movedZ);
+  if (cam.auto && cameraAutoBase) { cameraAutoBase.tgt[0] += movedX; cameraAutoBase.tgt[2] += movedZ }
   if (autoWalk && movementKeys.size) autoWalkAngle = Math.atan2(player.z, player.x) + AUTO_WALK_WAYPOINT_STEP;
   cam.tgt[0] += movedX; cam.tgt[2] += movedZ;
 }
@@ -580,8 +659,17 @@ function updateBlink(dt) {
 function step(dt) {
   if (rainEnabled) weatherTime += dt;
   updateBlink(dt);
-  for (const animal of animals) animal.time += dt;
   if (!paused) movePlayer(dt);
+  updateBlotSleep(dt);
+  updatePetFollow(dt);
+  for (const animal of animals) {
+    if (animal.follow) {
+      const desired = blotAsleep ? animal.idleAnim : (petMoving || blotWakeElapsed > 0 ? animal.walkAnim : animal.idleAnim);
+      if (animal.anim !== desired) { animal.anim = desired; animal.time = 0 }
+      if (blotAsleep) animal.time = 0;
+      else animal.time += dt * (petMoving || blotWakeElapsed > 0 ? .68 : 1);
+    } else animal.time += dt;
+  }
   if (!paused && cur) {
     if (cur.name === 'Coding') { codeElapsed += dt; codeUploadTimer += dt; if (codeUploadTimer >= 0.08) { codeUploadTimer = 0; renderCodeScreen() } }
     const sp = +$('spd').value * dt;
@@ -594,7 +682,14 @@ function step(dt) {
     if (prev) { prev.t += sp; fadeT += dt; if (fadeT >= FADE) prev = null }
     if (cur.name === 'Football_Kick' && cur.t >= cur.anim.dur && !replayTimer) { replayTimer = setTimeout(() => { const f = $('fade'); f.style.opacity = 1; setTimeout(() => { if (cur && cur.name === 'Football_Kick') { play('Football_Kick', false) } f.style.opacity = 0; replayTimer = null }, 300) }, 700) }
   }
-  if (cam.auto) cam.yaw += 20 * dt;
+  if (cam.auto && cameraAutoBase) {
+    cameraAutoTime += dt;
+    const t = cameraAutoTime, base = cameraAutoBase;
+    cam.yaw = base.yaw + Math.sin(t * .16) * 46 + Math.sin(t * .045) * 8;
+    cam.pitch = Math.max(4, Math.min(24, base.pitch + Math.sin(t * .22) * 7 + Math.sin(t * .07) * 2));
+    cam.dist = Math.max(.8, Math.min(12, base.dist * (1 + Math.sin(t * .12) * .12 + Math.sin(t * .045) * .035)));
+    cam.tgt[0] = base.tgt[0]; cam.tgt[1] = base.tgt[1] + Math.sin(t * .14) * .11; cam.tgt[2] = base.tgt[2];
+  }
   evalPose(); if (cur && cur.name === 'Football_Kick') { const z = world[0][14]; cam.tgt[2] += ((z + 0.6) - cam.tgt[2]) * Math.min(1, dt * 6) } else if (cur) {/*fixed target*/ }
 }
 let looping = true;
@@ -603,13 +698,13 @@ function frame(now) { const dt = Math.min((now - last) / 1000, 0.1); last = now;
 let drag = null; canvas.addEventListener('pointerdown', e => { canvas.focus(); drag = { x: e.clientX, y: e.clientY, pan: e.button === 2 || e.shiftKey }; canvas.setPointerCapture(e.pointerId) });
 canvas.addEventListener('pointermove', e => {
   if (!drag) return; const dx = e.clientX - drag.x, dy = e.clientY - drag.y; drag.x = e.clientX; drag.y = e.clientY;
-  if (drag.pan) { const k = cam.dist * 0.0015, y = cam.yaw * Math.PI / 180; cam.tgt[0] -= (Math.cos(y) * dx) * k; cam.tgt[2] += (Math.sin(y) * dx) * k; cam.tgt[1] += dy * k } else { cam.yaw -= dx * 0.4; cam.pitch = Math.max(-5, Math.min(80, cam.pitch + dy * 0.3)) }
+  if (drag.pan) { const k = cam.dist * 0.0015, y = cam.yaw * Math.PI / 180; cam.tgt[0] -= (Math.cos(y) * dx) * k; cam.tgt[2] += (Math.sin(y) * dx) * k; cam.tgt[1] += dy * k; if (cameraAutoBase) cameraAutoBase.tgt = [...cam.tgt] } else { cam.yaw -= dx * 0.4; cam.pitch = Math.max(-5, Math.min(80, cam.pitch + dy * 0.3)); if (cameraAutoBase) { cameraAutoBase.yaw = cam.yaw; cameraAutoBase.pitch = cam.pitch; cameraAutoTime = 0 } }
 });
 canvas.addEventListener('pointerup', () => drag = null); canvas.addEventListener('contextmenu', e => e.preventDefault());
-canvas.addEventListener('wheel', e => { e.preventDefault(); cam.dist = Math.max(0.8, Math.min(12, cam.dist * Math.exp(e.deltaY * 0.001))) }, { passive: false });
+canvas.addEventListener('wheel', e => { e.preventDefault(); cam.dist = Math.max(0.8, Math.min(12, cam.dist * Math.exp(e.deltaY * 0.001))); if (cameraAutoBase) { cameraAutoBase.dist = cam.dist; cameraAutoTime = 0 } }, { passive: false });
 $('spd').oninput = e => { $('spdv').textContent = (+e.target.value).toFixed(2) + '×'; publishObsState() };
 $('skel').onchange = e => { showSkel = e.target.checked; publishObsState() };
-$('rot').onchange = e => { cam.auto = e.target.checked; publishObsState() };
+ $('rot').onchange = e => setAutoCamera(e.target.checked);
 $('night').onchange = e => { nightMode = e.target.checked; publishObsState() };
 $('rain').onchange = e => { rainEnabled = e.target.checked; publishObsState() };
 $('auto-walk').onchange = e => setAutoWalk(e.target.checked);
@@ -637,7 +732,7 @@ if (obsControlChannel) {
       $('spd').value = String(speed); $('spd').dispatchEvent(new Event('input', { bubbles: true })); return;
     }
     if (data.type === 'skeleton' && typeof data.enabled === 'boolean') { $('skel').checked = data.enabled; showSkel = data.enabled; publishObsState(); return }
-    if (data.type === 'autoRotate' && typeof data.enabled === 'boolean') { $('rot').checked = data.enabled; cam.auto = data.enabled; publishObsState(); return }
+    if (data.type === 'autoRotate' && typeof data.enabled === 'boolean') { $('rot').checked = data.enabled; setAutoCamera(data.enabled); return }
     if (data.type === 'autoWalk' && typeof data.enabled === 'boolean') { setAutoWalk(data.enabled); return }
     if (data.type === 'night' && typeof data.enabled === 'boolean') { $('night').checked = data.enabled; nightMode = data.enabled; publishObsState(); return }
     if (data.type === 'rain' && typeof data.enabled === 'boolean') { $('rain').checked = data.enabled; rainEnabled = data.enabled; publishObsState(); return }
@@ -674,7 +769,7 @@ window.addEventListener('blur', () => { movementKeys.clear(); publishObsState() 
     play(Object.keys(acts)[0], false); evalPose(); requestAnimationFrame(frame);
     window.__viewer = {
       play: n => play(n, false), pause: b => { paused = b }, setTime: t => { cur.t = t; prev = null; evalPose() }, step: dt => { step(dt) }, joint: n => { const i = nodes.findIndex(x => x.name === n); return Array.from(world[i].slice(12, 15)) }, current: () => cur && cur.name, time: () => cur && cur.t,
-      loop: b => { looping = b; last = performance.now() }, renderOnce: () => { evalPose(); if (cur && cur.name === 'Football_Kick') cam.tgt[2] = world[0][14] + 0.6; draw(); gl.finish() }, propVisible: () => Array.from(propActive || []), clips: () => Object.keys(anims), jointCount: () => NJ, fadeActive: () => !!prev, animals: () => animals.map(a => ({ name: a.name, clip: a.anim.name, time: a.time, position: Array.from(a.position) })), autoWalk: () => autoWalk, playerPosition: () => ({ x: player.x, z: player.z }), setAutoWalk, blinkTime: () => blinkTime, blinkWeights: () => Array.from(blinkWeights), setBlinkTime: t => { blinkTime = t; updateBlink(0) }, ready: true
+      loop: b => { looping = b; last = performance.now() }, renderOnce: () => { evalPose(); if (cur && cur.name === 'Football_Kick') cam.tgt[2] = world[0][14] + 0.6; draw(); gl.finish() }, propVisible: () => Array.from(propActive || []), clips: () => Object.keys(anims), jointCount: () => NJ, fadeActive: () => !!prev, animals: () => animals.map(a => ({ name: a.name, clip: a.anim.name, time: a.time, position: Array.from(a.position) })), autoWalk: () => autoWalk, playerPosition: () => ({ x: player.x, z: player.z }), petPosition: () => ({ x: petFollowPosition.x, z: petFollowPosition.z }), setAutoWalk, blinkTime: () => blinkTime, blinkWeights: () => Array.from(blinkWeights), setBlinkTime: t => { blinkTime = t; updateBlink(0) }, ready: true
     };
   } catch (e) { console.error(e); status.innerHTML = '<div id="err">' + e.message + '</div>' }
 })();
