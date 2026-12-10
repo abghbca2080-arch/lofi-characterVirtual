@@ -8,7 +8,7 @@ const CAM = {
   Coding: [110, 12, 3.2, 0, 0.85, 0.3], Coffee_Drinking: [40, 12, 3.2, 0, 0.85, 0.3], Sleeping: [40, 10, 3.0, 0, 0.7, 0.2], Guitar_Playing: [35, 10, 2.8, 0, 0.85, 0.2],
   Reading: [35, 10, 2.8, 0, 0.9, 0.25], Mobile_Gaming: [30, 10, 2.5, 0, 0.9, 0.25], Scrolling_Reels: [30, 8, 2.8, 0, 0.95, 0.1], Walking: [55, 14, 7.5, 0, 1.05, 0], Football_Kick: [75, 8, 4.2, 0, 0.8, 0.3]
 }; // yaw,pitch,dist,target
-const WALK_SPEED = 0.5 / (0.6 * 1.1), WORLD_RADIUS = 24, FADE = 0.5, WALK_IDLE_TIME = 0.1, WALK_BLEND_SECONDS = 0.18;
+const WALK_SPEED = 0.5 / (0.6 * 1.1), WORLD_RADIUS = 24, AUTO_WALK_RADIUS = 12, AUTO_WALK_WAYPOINT_STEP = 0.16, AUTO_WALK_ARRIVAL_DISTANCE = 0.55, FADE = 0.5, WALK_IDLE_TIME = 0.1, WALK_BLEND_SECONDS = 0.18;
 if (location.protocol === 'file:') { status.innerHTML = '<div id="err">Serve over HTTP (browsers block .glb from file://):\n  python3 serve.py\nthen open http://localhost:8000</div>'; throw new Error('file://'); }
 const canvas = $('gl'); const gl = canvas.getContext('webgl2', { antialias: true, alpha: false });
 if (!gl) { status.innerHTML = '<div id="err">WebGL2 is not available in this browser.</div>'; throw new Error('no webgl2'); }
@@ -107,6 +107,7 @@ const WALK_STAND_NODES = ['Root', 'Hips', 'LeftUpLeg', 'LeftLeg', 'LeftFoot', 'L
 let walkWeight = 0, walkIdleReady = false;
 const cam = { yaw: 40, pitch: 12, dist: 3.2, tgt: [0, 0.85, 0.3], auto: false };
 const player = { x: 0, z: 0, yaw: 0 }, movementKeys = new Set();
+let autoWalk = false, autoWalkAngle = 0;
 let cur = null, prev = null, fadeT = 0, paused = false, showSkel = false, floorOff = 0, propActive = null;
 let nightMode = false, rainEnabled = false, weatherTime = 0;
 const RAIN_SEEDS = Array.from({ length: 320 }, (_, i) => {
@@ -117,7 +118,7 @@ const rainPositions = new Float32Array(RAIN_SEEDS.length * 6);
 const obsControlChannel = isBroadcastOutput && typeof BroadcastChannel === 'function' ? new BroadcastChannel('rigged-character-obs-control') : null;
 function publishObsState() {
   if (!obsControlChannel) return;
-  obsControlChannel.postMessage({ type: 'state', ready: !!cur && !!anims.Walking, activity: cur ? cur.name : '', speed: +$('spd').value, skeleton: showSkel, autoRotate: cam.auto, night: nightMode, rain: rainEnabled, moving: movementKeys.size > 0 });
+  obsControlChannel.postMessage({ type: 'state', ready: !!cur && !!anims.Walking, activity: cur ? cur.name : '', speed: +$('spd').value, skeleton: showSkel, autoRotate: cam.auto, autoWalk, night: nightMode, rain: rainEnabled, moving: movementKeys.size > 0 || autoWalk });
 }
 const act = (name) => ({ name, anim: anims[name], t: 0 });
 function upload(arr, target = gl.ARRAY_BUFFER) { const b = gl.createBuffer(); gl.bindBuffer(target, b); gl.bufferData(target, arr, gl.STATIC_DRAW); return b }
@@ -436,12 +437,26 @@ function evalPose() {
 function play(name, fade = true) {
   const a = anims[name]; if (!a) return; document.querySelectorAll('button.act').forEach(b => b.classList.toggle('on', b.dataset.name === name));
   if (name === 'Coding' || name === 'Sleeping') { player.x = 0; player.z = 0; player.yaw = 0 }
-  if (name !== 'Walking') movementKeys.clear();
+  if (name !== 'Walking') {
+    movementKeys.clear();
+    autoWalk = false;
+    $('auto-walk').checked = false;
+  }
   if (name === 'Walking') walkWeight = 0;
   if (name === 'Coding') { codeElapsed = 0; codeUploadTimer = 0; renderCodeScreen() }
   prev = cur && fade ? cur : null; fadeT = 0; cur = act(name); if (name === 'Walking') cur.t = WALK_IDLE_TIME; propActive = new Set(acts[name].props);
   if (name === 'Sleeping') blinkWeights.fill(1);
   const c = CAM[name]; if (c) { cam.yaw = c[0]; cam.pitch = c[1]; cam.dist = c[2]; cam.tgt = [player.x + c[3], c[4], player.z + c[5]] }
+  publishObsState();
+}
+function setAutoWalk(enabled) {
+  autoWalk = enabled;
+  $('auto-walk').checked = enabled;
+  if (enabled) {
+    const angle = Math.hypot(player.x, player.z) > 0.1 ? Math.atan2(player.z, player.x) : 0;
+    autoWalkAngle = angle + AUTO_WALK_WAYPOINT_STEP;
+    if (!cur || cur.name !== 'Walking') play('Walking');
+  }
   publishObsState();
 }
 // ---------- render
@@ -521,11 +536,25 @@ let last = performance.now(), replayTimer = null;
 function movePlayer(dt) {
   const forward = Number(movementKeys.has('w') || movementKeys.has('arrowup')) - Number(movementKeys.has('s') || movementKeys.has('arrowdown'));
   const strafe = Number(movementKeys.has('d') || movementKeys.has('arrowright')) - Number(movementKeys.has('a') || movementKeys.has('arrowleft'));
-  if (!forward && !strafe) return;
+  if (movementKeys.size && !forward && !strafe) return;
+  if (!movementKeys.size && !autoWalk) return;
   if (cur && cur.name !== 'Walking') play('Walking');
-  const length = Math.hypot(forward, strafe), yaw = cam.yaw * Math.PI / 180;
-  const dx = (strafe * Math.cos(yaw) - forward * Math.sin(yaw)) / length;
-  const dz = (-strafe * Math.sin(yaw) - forward * Math.cos(yaw)) / length;
+  let dx, dz;
+  if (movementKeys.size) {
+    const length = Math.hypot(forward, strafe), yaw = cam.yaw * Math.PI / 180;
+    dx = (strafe * Math.cos(yaw) - forward * Math.sin(yaw)) / length;
+    dz = (-strafe * Math.sin(yaw) - forward * Math.cos(yaw)) / length;
+  } else {
+    let targetX = AUTO_WALK_RADIUS * Math.cos(autoWalkAngle), targetZ = AUTO_WALK_RADIUS * Math.sin(autoWalkAngle);
+    let targetXDelta = targetX - player.x, targetZDelta = targetZ - player.z;
+    if (Math.hypot(targetXDelta, targetZDelta) < AUTO_WALK_ARRIVAL_DISTANCE) {
+      autoWalkAngle += AUTO_WALK_WAYPOINT_STEP;
+      targetX = AUTO_WALK_RADIUS * Math.cos(autoWalkAngle); targetZ = AUTO_WALK_RADIUS * Math.sin(autoWalkAngle);
+      targetXDelta = targetX - player.x; targetZDelta = targetZ - player.z;
+    }
+    const length = Math.hypot(targetXDelta, targetZDelta);
+    dx = targetXDelta / length; dz = targetZDelta / length;
+  }
   let x = player.x + dx * WALK_SPEED * +$('spd').value * dt;
   let z = player.z + dz * WALK_SPEED * +$('spd').value * dt;
   const radius = Math.hypot(x, z);
@@ -533,6 +562,7 @@ function movePlayer(dt) {
   const movedX = x - player.x, movedZ = z - player.z;
   if (Math.hypot(movedX, movedZ) < 1e-8) return;
   player.x = x; player.z = z; player.yaw = Math.atan2(movedX, movedZ);
+  if (autoWalk && movementKeys.size) autoWalkAngle = Math.atan2(player.z, player.x) + AUTO_WALK_WAYPOINT_STEP;
   cam.tgt[0] += movedX; cam.tgt[2] += movedZ;
 }
 function updateBlink(dt) {
@@ -553,9 +583,10 @@ function step(dt) {
     if (cur.name === 'Coding') { codeElapsed += dt; codeUploadTimer += dt; if (codeUploadTimer >= 0.08) { codeUploadTimer = 0; renderCodeScreen() } }
     const sp = +$('spd').value * dt;
     if (cur.name === 'Walking') {
-      const target = movementKeys.size ? 1 : 0, blend = dt / WALK_BLEND_SECONDS;
+      const moving = movementKeys.size > 0 || autoWalk;
+      const target = moving ? 1 : 0, blend = dt / WALK_BLEND_SECONDS;
       walkWeight += Math.max(-blend, Math.min(blend, target - walkWeight));
-      if (movementKeys.size) cur.t += sp; else if (walkWeight === 0) cur.t = WALK_IDLE_TIME;
+      if (moving) cur.t += sp; else if (walkWeight === 0) cur.t = WALK_IDLE_TIME;
     } else cur.t += sp;
     if (prev) { prev.t += sp; fadeT += dt; if (fadeT >= FADE) prev = null }
     if (cur.name === 'Football_Kick' && cur.t >= cur.anim.dur && !replayTimer) { replayTimer = setTimeout(() => { const f = $('fade'); f.style.opacity = 1; setTimeout(() => { if (cur && cur.name === 'Football_Kick') { play('Football_Kick', false) } f.style.opacity = 0; replayTimer = null }, 300) }, 700) }
@@ -578,6 +609,7 @@ $('skel').onchange = e => { showSkel = e.target.checked; publishObsState() };
 $('rot').onchange = e => { cam.auto = e.target.checked; publishObsState() };
 $('night').onchange = e => { nightMode = e.target.checked; publishObsState() };
 $('rain').onchange = e => { rainEnabled = e.target.checked; publishObsState() };
+$('auto-walk').onchange = e => setAutoWalk(e.target.checked);
 const MOVEMENT_KEYS = new Set(['w', 'a', 's', 'd', 'arrowup', 'arrowleft', 'arrowdown', 'arrowright']);
 function setMovementKey(key, pressed) {
   if (!MOVEMENT_KEYS.has(key)) { console.warn('Ignored unsupported movement key from OBS controls:', key); return }
@@ -603,6 +635,7 @@ if (obsControlChannel) {
     }
     if (data.type === 'skeleton' && typeof data.enabled === 'boolean') { $('skel').checked = data.enabled; showSkel = data.enabled; publishObsState(); return }
     if (data.type === 'autoRotate' && typeof data.enabled === 'boolean') { $('rot').checked = data.enabled; cam.auto = data.enabled; publishObsState(); return }
+    if (data.type === 'autoWalk' && typeof data.enabled === 'boolean') { setAutoWalk(data.enabled); return }
     if (data.type === 'night' && typeof data.enabled === 'boolean') { $('night').checked = data.enabled; nightMode = data.enabled; publishObsState(); return }
     if (data.type === 'rain' && typeof data.enabled === 'boolean') { $('rain').checked = data.enabled; rainEnabled = data.enabled; publishObsState(); return }
     if (data.type === 'moveKey' && typeof data.key === 'string' && typeof data.pressed === 'boolean') { setMovementKey(data.key, data.pressed); return }
@@ -638,7 +671,7 @@ window.addEventListener('blur', () => { movementKeys.clear(); publishObsState() 
     play(Object.keys(acts)[0], false); evalPose(); requestAnimationFrame(frame);
     window.__viewer = {
       play: n => play(n, false), pause: b => { paused = b }, setTime: t => { cur.t = t; prev = null; evalPose() }, step: dt => { step(dt) }, joint: n => { const i = nodes.findIndex(x => x.name === n); return Array.from(world[i].slice(12, 15)) }, current: () => cur && cur.name, time: () => cur && cur.t,
-      loop: b => { looping = b; last = performance.now() }, renderOnce: () => { evalPose(); if (cur && cur.name === 'Football_Kick') cam.tgt[2] = world[0][14] + 0.6; draw(); gl.finish() }, propVisible: () => Array.from(propActive || []), clips: () => Object.keys(anims), jointCount: () => NJ, fadeActive: () => !!prev, animals: () => animals.map(a => ({ name: a.name, clip: a.anim.name, time: a.time, position: Array.from(a.position) })), blinkTime: () => blinkTime, blinkWeights: () => Array.from(blinkWeights), setBlinkTime: t => { blinkTime = t; updateBlink(0) }, ready: true
+      loop: b => { looping = b; last = performance.now() }, renderOnce: () => { evalPose(); if (cur && cur.name === 'Football_Kick') cam.tgt[2] = world[0][14] + 0.6; draw(); gl.finish() }, propVisible: () => Array.from(propActive || []), clips: () => Object.keys(anims), jointCount: () => NJ, fadeActive: () => !!prev, animals: () => animals.map(a => ({ name: a.name, clip: a.anim.name, time: a.time, position: Array.from(a.position) })), autoWalk: () => autoWalk, playerPosition: () => ({ x: player.x, z: player.z }), setAutoWalk, blinkTime: () => blinkTime, blinkWeights: () => Array.from(blinkWeights), setBlinkTime: t => { blinkTime = t; updateBlink(0) }, ready: true
     };
   } catch (e) { console.error(e); status.innerHTML = '<div id="err">' + e.message + '</div>' }
 })();

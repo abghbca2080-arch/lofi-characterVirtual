@@ -103,6 +103,7 @@ if (!channel) {
     $('speed-value').textContent = `${Number(state.speed).toFixed(2)}×`;
     $('skeleton').checked = !!state.skeleton;
     $('auto-rotate').checked = !!state.autoRotate;
+    $('auto-walk').checked = !!state.autoWalk;
     $('night').checked = !!state.night;
     $('rain').checked = !!state.rain;
   };
@@ -121,6 +122,7 @@ $('speed').addEventListener('input', event => {
 });
 $('skeleton').addEventListener('change', event => send({ type: 'skeleton', enabled: event.target.checked }));
 $('auto-rotate').addEventListener('change', event => send({ type: 'autoRotate', enabled: event.target.checked }));
+$('auto-walk').addEventListener('change', event => send({ type: 'autoWalk', enabled: event.target.checked }));
 $('night').addEventListener('change', event => send({ type: 'night', enabled: event.target.checked }));
 $('rain').addEventListener('change', event => send({ type: 'rain', enabled: event.target.checked }));
 
