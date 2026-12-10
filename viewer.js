@@ -5,9 +5,13 @@ const isBroadcastOutput = new URLSearchParams(location.search).get('broadcast') 
 if (isBroadcastOutput) document.body.classList.add('broadcast-mode');
 const ICON = { Coding: '💻', Coffee_Drinking: '☕', Sleeping: '😴', Guitar_Playing: '🎸', Reading: '📖', Mobile_Gaming: '🎮', Scrolling_Reels: '📱', Walking: '🚶', Football_Kick: '⚽' };
 const CAM = {
-  Coding: [110, 12, 3.2, 0, 0.85, 0.3], Coffee_Drinking: [40, 12, 3.2, 0, 0.85, 0.3], Sleeping: [40, 10, 3.0, 0, 0.7, 0.2], Guitar_Playing: [35, 10, 2.8, 0, 0.85, 0.2],
+  Coding: [110, 12, 6.5, 0, 0.85, 0.3], Coffee_Drinking: [40, 12, 3.2, 0, 0.85, 0.3], Sleeping: [40, 10, 3.0, 0, 0.7, 0.2], Guitar_Playing: [35, 10, 2.8, 0, 0.85, 0.2],
   Reading: [35, 10, 2.8, 0, 0.9, 0.25], Mobile_Gaming: [30, 10, 2.5, 0, 0.9, 0.25], Scrolling_Reels: [30, 8, 2.8, 0, 0.95, 0.1], Walking: [55, 14, 7.5, 0, 1.05, 0], Football_Kick: [75, 8, 4.2, 0, 0.8, 0.3]
-}; // yaw,pitch,dist,target
+}; // yaw,pitch,dist,target. Coding is the named wide "Lofi state" composition.
+const AUTO_CAMERA_CYCLE = 25 * 60;
+const AUTO_CAMERA_SWEEP_START = 6 * 60, AUTO_CAMERA_SWEEP_DURATION = 2 * 60;
+const AUTO_CAMERA_ALT_START = 17 * 60, AUTO_CAMERA_ALT_DURATION = 60;
+const AUTO_CAMERA_SWEEP_DEGREES = 24;
 const WALK_SPEED = 0.5 / (0.6 * 1.1), WORLD_RADIUS = 24, AUTO_WALK_RADIUS = 12, AUTO_WALK_WAYPOINT_STEP = 0.16, AUTO_WALK_ARRIVAL_DISTANCE = 0.55, FURNITURE_DROP = 0.05, FADE = 0.5, WALK_IDLE_TIME = 0.1, WALK_BLEND_SECONDS = 0.18;
 const LOWERED_FURNITURE_NAMES = new Set(['Prop_Desk', 'Prop_Laptop', 'Prop_CoffeeCup']);
 if (location.protocol === 'file:') { status.innerHTML = '<div id="err">Serve over HTTP (browsers block .glb from file://):\n  python3 serve.py\nthen open http://localhost:8000</div>'; throw new Error('file://'); }
@@ -110,7 +114,49 @@ let walkWeight = 0, walkIdleReady = false;
 const cam = { yaw: 40, pitch: 12, dist: 3.2, tgt: [0, 0.85, 0.3], auto: false };
 let cameraAutoTime = 0, cameraAutoBase = null;
 function captureAutoCameraBase() { cameraAutoTime = 0; cameraAutoBase = { yaw: cam.yaw, pitch: cam.pitch, dist: cam.dist, tgt: [...cam.tgt] } }
-function setAutoCamera(enabled) { cam.auto = !!enabled; if (cam.auto) captureAutoCameraBase(); else cameraAutoBase = null; publishObsState() }
+function setLofiCamera() {
+  const c = CAM.Coding;
+  cam.yaw = c[0]; cam.pitch = c[1]; cam.dist = c[2]; cam.tgt = [player.x + c[3], c[4], player.z + c[5]];
+  if (cam.auto) captureAutoCameraBase();
+  $('camera-mode').textContent = cam.auto ? 'Lofi state · holding, then occasional cinematic views' : 'Stable Lofi state';
+}
+function setAutoCamera(enabled) {
+  cam.auto = !!enabled;
+  if (cam.auto) { setLofiCamera(); captureAutoCameraBase() }
+  else { cameraAutoBase = null; $('camera-mode').textContent = 'Stable Lofi state'; setLofiCamera() }
+  publishObsState();
+}
+function autoCameraDirection(cycleIndex) {
+  const choice = $('rot-dir').value;
+  return choice === 'right-to-left' || (choice === 'alternate' && cycleIndex % 2 === 1) ? -1 : 1;
+}
+function ease01(x) { x = Math.max(0, Math.min(1, x)); return x * x * (3 - 2 * x) }
+function updateAutoCamera(t, base) {
+  const cycleIndex = Math.floor(t / AUTO_CAMERA_CYCLE), phase = t % AUTO_CAMERA_CYCLE;
+  const direction = autoCameraDirection(cycleIndex);
+  let yawOffset = 0, pitchOffset = 0, zoom = 1, targetYOffset = 0, mode = 'Lofi state · holding';
+  if (phase >= AUTO_CAMERA_SWEEP_START && phase < AUTO_CAMERA_SWEEP_START + AUTO_CAMERA_SWEEP_DURATION) {
+    const p = (phase - AUTO_CAMERA_SWEEP_START) / AUTO_CAMERA_SWEEP_DURATION;
+    // A slow side-to-side sweep that eases back to the stable composition at each end.
+    yawOffset = direction * AUTO_CAMERA_SWEEP_DEGREES * Math.sin(2 * Math.PI * p);
+    pitchOffset = 1.5 * Math.sin(Math.PI * p);
+    zoom = 1 + 0.035 * Math.sin(Math.PI * p);
+    mode = direction > 0 ? 'Lofi state · slow left/right sweep' : 'Lofi state · slow right/left sweep';
+  } else if (phase >= AUTO_CAMERA_ALT_START && phase < AUTO_CAMERA_ALT_START + AUTO_CAMERA_ALT_DURATION) {
+    const p = (phase - AUTO_CAMERA_ALT_START) / AUTO_CAMERA_ALT_DURATION;
+    const lift = Math.sin(Math.PI * p);
+    yawOffset = direction * 10 * lift;
+    pitchOffset = 8 * lift;
+    zoom = 1 + 0.08 * lift;
+    targetYOffset = 0.12 * lift;
+    mode = 'Lofi state · brief elevated cinematic view';
+  }
+  cam.yaw = base.yaw + yawOffset;
+  cam.pitch = Math.max(4, Math.min(28, base.pitch + pitchOffset));
+  cam.dist = Math.max(0.8, Math.min(12, base.dist * zoom));
+  cam.tgt[0] = base.tgt[0]; cam.tgt[1] = base.tgt[1] + targetYOffset; cam.tgt[2] = base.tgt[2];
+  $('camera-mode').textContent = mode;
+}
 const player = { x: 0, z: 0, yaw: 0 }, movementKeys = new Set();
 const petFollowPosition = { x: 1.18, z: -0.84 };
 let previousPlayerX = player.x, previousPlayerZ = player.z, petMoving = false, petWanderCountdown = 0, petWanderAngle = -0.95, petWanderRadius = 1.5;
@@ -527,7 +573,7 @@ function play(name, fade = true) {
   if (name === 'Coding') { codeElapsed = 0; codeUploadTimer = 0; renderCodeScreen() }
   prev = cur && fade ? cur : null; fadeT = 0; cur = act(name); if (name === 'Walking') cur.t = WALK_IDLE_TIME; propActive = new Set(acts[name].props);
   if (name === 'Sleeping') blinkWeights.fill(1);
-  const c = CAM[name]; if (c) { cam.yaw = c[0]; cam.pitch = c[1]; cam.dist = c[2]; cam.tgt = [player.x + c[3], c[4], player.z + c[5]]; if (cam.auto) captureAutoCameraBase() }
+  const c = cam.auto ? CAM.Coding : CAM[name]; if (c) { cam.yaw = c[0]; cam.pitch = c[1]; cam.dist = c[2]; cam.tgt = [player.x + c[3], c[4], player.z + c[5]]; if (cam.auto) captureAutoCameraBase() }
   publishObsState();
 }
 function setAutoWalk(enabled) {
@@ -684,11 +730,7 @@ function step(dt) {
   }
   if (cam.auto && cameraAutoBase) {
     cameraAutoTime += dt;
-    const t = cameraAutoTime, base = cameraAutoBase;
-    cam.yaw = base.yaw + Math.sin(t * .16) * 46 + Math.sin(t * .045) * 8;
-    cam.pitch = Math.max(4, Math.min(24, base.pitch + Math.sin(t * .22) * 7 + Math.sin(t * .07) * 2));
-    cam.dist = Math.max(.8, Math.min(12, base.dist * (1 + Math.sin(t * .12) * .12 + Math.sin(t * .045) * .035)));
-    cam.tgt[0] = base.tgt[0]; cam.tgt[1] = base.tgt[1] + Math.sin(t * .14) * .11; cam.tgt[2] = base.tgt[2];
+    updateAutoCamera(cameraAutoTime, cameraAutoBase);
   }
   evalPose(); if (cur && cur.name === 'Football_Kick') { const z = world[0][14]; cam.tgt[2] += ((z + 0.6) - cam.tgt[2]) * Math.min(1, dt * 6) } else if (cur) {/*fixed target*/ }
 }
@@ -705,6 +747,8 @@ canvas.addEventListener('wheel', e => { e.preventDefault(); cam.dist = Math.max(
 $('spd').oninput = e => { $('spdv').textContent = (+e.target.value).toFixed(2) + '×'; publishObsState() };
 $('skel').onchange = e => { showSkel = e.target.checked; publishObsState() };
  $('rot').onchange = e => setAutoCamera(e.target.checked);
+$('rot-dir').onchange = () => { cameraAutoTime = 0; if (cam.auto && cameraAutoBase) updateAutoCamera(0, cameraAutoBase) };
+$('lofi-view').onclick = () => setLofiCamera();
 $('night').onchange = e => { nightMode = e.target.checked; publishObsState() };
 $('rain').onchange = e => { rainEnabled = e.target.checked; publishObsState() };
 $('auto-walk').onchange = e => setAutoWalk(e.target.checked);

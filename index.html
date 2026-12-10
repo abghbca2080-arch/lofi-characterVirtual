@@ -11,6 +11,9 @@
  button.act{all:unset;cursor:pointer;padding:9px 10px;border-radius:9px;background:#1f2638;border:1px solid #2c3550;font-size:14px;display:flex;gap:8px;align-items:center}
  button.act:hover{background:#27304a} button.act.on{background:#3b5bdb;border-color:#5c7cfa}
  label{font-size:13px;display:flex;align-items:center;gap:8px;color:#b9c2d6} input[type=range]{flex:1}
+ select.camera-direction{min-width:116px;flex:1;background:#1f2638;color:#e8ecf3;border:1px solid #2c3550;border-radius:6px;padding:4px;font:inherit}
+ button.camera-preset{all:unset;cursor:pointer;padding:6px 8px;border-radius:7px;background:#1f2638;border:1px solid #2c3550;color:#d9e3f5;font-size:12px;text-align:center}
+ button.camera-preset:hover{background:#27304a}
  #status{position:fixed;right:12px;top:12px;background:#161b26ee;border:1px solid #2a3245;border-radius:10px;padding:8px 12px;font-size:13px;max-width:380px;z-index:2}
  #err{color:#ff8787;white-space:pre-wrap} #fade{position:fixed;inset:0;background:#000;opacity:0;pointer-events:none;transition:opacity .25s;z-index:3}
 </style></head><body>
@@ -20,10 +23,13 @@
  <label>Speed <input id="spd" type="range" min="0.25" max="2" step="0.05" value="1"><span id="spdv">1.00×</span></label>
  <label><input id="skel" type="checkbox"> Show skeleton</label>
  <label><input id="rot" type="checkbox"> Auto-rotate camera</label>
+ <label>Orbit direction <select id="rot-dir" class="camera-direction" aria-label="Auto-rotate direction"><option value="left-to-right">Left to right</option><option value="right-to-left">Right to left</option><option value="alternate">Alternate</option></select></label>
+ <button id="lofi-view" class="camera-preset" type="button">Lofi state view</button>
+ <small id="camera-mode">Stable Lofi state</small>
  <label><input id="auto-walk" type="checkbox"> Auto walk around garden</label>
  <label><input id="night" type="checkbox"> Night scene</label>
  <label><input id="rain" type="checkbox"> Rain + puddles</label>
  <small>Walk: WASD / arrows · drag = orbit · wheel = zoom · shift/right-drag = pan</small></div>
 <div id="status">Loading model…</div>
-<script src="viewer.js?v=29"></script>
+<script src="viewer.js?v=30"></script>
 </body></html>
